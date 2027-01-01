@@ -13,7 +13,7 @@ import { statement } from "../db/db.ts";
 import type { Ctx } from "./context.ts";
 import type { RepoRow } from "./repos.ts";
 import { branchMovedListeners, getObject } from "./history.ts";
-import { BlobReader, decodeStored, readChunk } from "./chunks.ts";
+import { BlobReader, chunkIndexAt, decodeStored, readChunk } from "./chunks.ts";
 import { hintForPath, tiffHint } from "../core/profile.ts";
 import { decodeRefDelta, encodeRecordDelta, encodeRefDelta, isRefDelta, type RefSlice } from "../core/refdelta.ts";
 import { sha256Hex } from "../core/fastcdc.ts";
@@ -124,7 +124,7 @@ export async function repackCommit(ctx: Ctx, repo: RepoRow, commitId: string, op
         const end = Math.min(there + c.size, old.size);
         const refs: RefSlice[] = [];
         let usable = true;
-        for (let i = 0; i < old.chunks.length && usable; i++) {
+        for (let i = chunkIndexAt(starts, there); i < old.chunks.length && starts[i] < end && usable; i++) {
           const from = Math.max(there, starts[i]);
           const to = Math.min(end, starts[i] + old.chunks[i].size);
           if (to <= from) continue;

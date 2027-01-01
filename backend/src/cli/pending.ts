@@ -5,8 +5,8 @@
 // Two layouts live side by side. A *loose* chunk is one file at pending/<xx>/<hash>. A *packed* chunk lives in
 // pending/pack-<id>.bin, with its offsets in pending/pack-<id>.idx.json: staging a folder of thousands of small
 // files then writes a handful of files instead of one per chunk, which is what file creation costs on Windows.
-// Reading finds a chunk in either; only `add` writes packed (the checkout cache keeps loose files so a chunk is on
-// disk the moment it arrives, which is what makes an interrupted clone resumable).
+// Reading finds a chunk in either. `add` writes packed, and so does a checkout for each batch it receives (on disk before
+// the next one is used, which is what makes an interrupted clone resumable); a chunk downloaded by itself is loose.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -71,6 +71,13 @@ export class PendingChunks {
     this.buffer.set(hash, stored);
     this.bufferBytes += stored.length;
     if (this.bufferBytes >= FLUSH_BYTES) this.flush();
+  }
+
+  /** Put a chunk that is already encoded (and verified); it is on disk after the next `flush`. */
+  putStored(hash: string, stored: Buffer) {
+    if (this.has(hash)) return;
+    this.buffer.set(hash, stored);
+    this.bufferBytes += stored.length;
   }
 
   /** Write buffered chunks to a new pack. Call before anything that relies on them being on disk. */
@@ -154,6 +161,21 @@ export class PendingChunks {
       if (deep && this.get(hash) === null) problems.push(`chunk ${hash.slice(0, 12)}: does not decompress to its hash`);
     }
     return { chunks, packs, problems, orphans };
+  }
+
+  /** Drop every staged chunk not in `keep`. A pack holding one of them stays whole. */
+  keepOnly(keep: Set<string>) {
+    if (keep.size === 0) return this.clear();
+    this.flush();
+    const kept = new Set<string>();
+    for (const [hash, where] of this.index()) if (keep.has(hash)) kept.add(path.basename(where.pack));
+    for (const e of fs.existsSync(this.dir) ? fs.readdirSync(this.dir, { withFileTypes: true }) : []) {
+      const p = path.join(this.dir, e.name);
+      if (e.isDirectory()) {
+        for (const f of fs.readdirSync(p)) if (!keep.has(f)) fs.rmSync(path.join(p, f), { force: true });
+      } else if (!kept.has(e.name.replace(/\.idx\.json$/, ".bin"))) fs.rmSync(p, { force: true });
+    }
+    this.packs = null;
   }
 
   clear() {

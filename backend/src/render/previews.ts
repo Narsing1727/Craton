@@ -114,12 +114,29 @@ export async function warmCommit(ctx: Ctx, repo: RepoRow, commitId: string) {
   }
 }
 
+// A multi-gigabyte file's record lists tens of thousands of chunks (megabytes of JSON), and a map asks for it several times per tile: the last few
+// are kept parsed. An object never changes under its id, and the caller has found the id in a tree of a repository it may read.
+const recentBlobs = new Map<string, BlobObject>();
+const RECENT_BLOBS = 16;
+const LARGE_BLOB_CHUNKS = 500;
+
+async function fileObject(ctx: Ctx, repo: RepoRow, id: string): Promise<BlobObject> {
+  const hit = recentBlobs.get(id);
+  if (hit) return hit;
+  const blob = await getObject<BlobObject>(ctx, repo, id, "blob");
+  if (blob.chunks.length >= LARGE_BLOB_CHUNKS) {
+    recentBlobs.set(id, blob);
+    if (recentBlobs.size > RECENT_BLOBS) recentBlobs.delete(recentBlobs.keys().next().value!);
+  }
+  return blob;
+}
+
 export async function blobAt(ctx: Ctx, repo: RepoRow, ref: string, path: string) {
   const commit = await getObject<CommitObject>(ctx, repo, await resolveRef(ctx, repo, ref), "commit");
   const tree = await getObject<TreeObject>(ctx, repo, commit.tree, "tree");
   const entry = tree.entries.find((e) => e.path === path);
   if (!entry) return null;
-  return { id: entry.blob, blob: await getObject<BlobObject>(ctx, repo, entry.blob, "blob"), tree };
+  return { id: entry.blob, blob: await fileObject(ctx, repo, entry.blob), tree };
 }
 
 async function gridOf(ctx: Ctx, blob: BlobObject, id: string, maxSide: number) {

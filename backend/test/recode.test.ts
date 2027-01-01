@@ -104,12 +104,18 @@ test("every version still downloads exactly as it was uploaded", async () => {
   }
 });
 
-test("reading a cold file from the start makes each tile once, and starts the next ones before they are asked for", async () => {
+test("reading a cold file makes each tile once, and tiles asked for in order have the next ones started before they are asked for", async () => {
   forgetRebuiltTiles();
   resetTileStats();
   assert.ok((await raw(commits[0], "dem.tif")).equals(V1));
+  assert.equal(tileStats().rebuilt, 12, "one rebuild per tile, however many chunks it spans, with several chunks read at once");
+  // A reader that asks for one piece after another (a range read does).
+  forgetRebuiltTiles();
+  resetTileStats();
+  const inOrder = (await ctx.db.all("SELECT tile_key FROM blob_tiles WHERE blob_id = ? AND image = 0 ORDER BY idx", (await blobOf(commits[0])).id)) as { tile_key: string }[];
+  for (const t of inOrder) await tileStream(ctx, t.tile_key);
   const { rebuilt, readAhead } = tileStats();
-  assert.equal(rebuilt, 12, "one rebuild per tile, however many chunks it spans");
+  assert.equal(rebuilt, inOrder.length);
   assert.ok(readAhead >= 6, `${readAhead} tiles were started ahead`);
   forgetRebuiltTiles();
   resetTileStats();

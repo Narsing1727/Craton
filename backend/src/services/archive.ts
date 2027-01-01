@@ -10,7 +10,7 @@ import zlib from "node:zlib";
 import type { Ctx } from "./context.ts";
 import { ApiError, notFound } from "./context.ts";
 import type { RepoRow } from "./repos.ts";
-import { readChunk } from "./chunks.ts";
+import { readChunksAhead } from "./chunks.ts";
 import { getObject, resolveRef } from "./history.ts";
 import type { BlobObject, CommitObject, TreeObject } from "../core/objects.ts";
 
@@ -130,7 +130,7 @@ export function archiveStream(ctx: Ctx, plan: Awaited<ReturnType<typeof planArch
   const central: Buffer[] = [];
   let offset = 0;
   let index = 0;
-  let file: { entry: Entry; next: number; crc: number; start: number } | null = null;
+  let file: { entry: Entry; chunks: AsyncGenerator<Buffer, undefined>; crc: number; start: number } | null = null;
   let finished = false;
 
   const emit = (controller: ReadableStreamDefaultController<Uint8Array>, buf: Buffer) => {
@@ -143,10 +143,9 @@ export function archiveStream(ctx: Ctx, plan: Awaited<ReturnType<typeof planArch
       try {
         if (file) {
           const { entry } = file;
-          if (file.next < entry.blob.chunks.length) {
-            const data = await readChunk(ctx, entry.blob.chunks[file.next].hash);
+          const { value: data } = await file.chunks.next();
+          if (data) {
             file.crc = zlib.crc32(data, file.crc);
-            file.next++;
             emit(controller, data);
             return;
           }
@@ -157,7 +156,7 @@ export function archiveStream(ctx: Ctx, plan: Awaited<ReturnType<typeof planArch
         }
         if (index < plan.entries.length) {
           const entry = plan.entries[index++];
-          file = { entry, next: 0, crc: 0, start: offset };
+          file = { entry, chunks: readChunksAhead(ctx, entry.blob.chunks), crc: 0, start: offset };
           emit(controller, localHeader(entry.name, time, date));
           return;
         }
@@ -185,12 +184,12 @@ export function archiveStream(ctx: Ctx, plan: Awaited<ReturnType<typeof planArch
 
 /** One file's bytes as a stream, a chunk at a time, so a large file never sits in memory whole. */
 export function blobStream(ctx: Ctx, blob: BlobObject): ReadableStream<Uint8Array> {
-  let next = 0;
+  const chunks = readChunksAhead(ctx, blob.chunks);
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      if (next >= blob.chunks.length) return controller.close();
       try {
-        const data = await readChunk(ctx, blob.chunks[next++].hash);
+        const { value: data } = await chunks.next();
+        if (!data) return controller.close();
         controller.enqueue(new Uint8Array(data.buffer, data.byteOffset, data.length));
       } catch (err) {
         controller.error(err);

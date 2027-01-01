@@ -3,7 +3,7 @@
 
 import type { Ctx } from "../services/context.ts";
 import type { RepoRow } from "../services/repos.ts";
-import { BlobReader } from "../services/chunks.ts";
+import { BlobReader, chunkInfos, readChunk } from "../services/chunks.ts";
 import { getObject } from "../services/history.ts";
 import type { BlobObject, CommitObject, TreeObject } from "../core/objects.ts";
 import { treeMerkleRoot } from "../core/objects.ts";
@@ -26,6 +26,7 @@ export type Step = { name: string; status: StepStatus; detail: string; files?: s
 export type CheckRun = { id: number; commit: string; branch: string; status: "passed" | "failed"; steps: Step[]; durationMs: number; createdAt: string };
 
 const FULL_HASH_LIMIT = 64 * 1024 * 1024; // re-hash whole files up to 64 MB per run
+const LARGE_FILE_SAMPLES = 16; // chunks of a larger file read back per run, spread from its first to its last
 const lower = (p: string) => p.toLowerCase();
 const ext = (p: string) => lower(p).split(".").pop() ?? "";
 const stem = (p: string) => p.slice(0, p.lastIndexOf("."));
@@ -348,6 +349,9 @@ export async function runChecks(ctx: Ctx, repo: RepoRow, commitId: string, branc
       }
     }
     let verifiedFiles = 0;
+    let largeFiles = 0;
+    let largeChunks = 0;
+    let largeRead = 0;
     let carried = 0;
     for (const e of tree.entries) {
       if (alreadyVerified.has(e.blob)) {
@@ -355,33 +359,49 @@ export async function runChecks(ctx: Ctx, repo: RepoRow, commitId: string, branc
         continue;
       }
       const blob = await blobOf(e.blob);
-      const reader = new BlobReader(ctx, blob);
       try {
         if (blob.size <= FULL_HASH_LIMIT) {
+          const reader = new BlobReader(ctx, blob);
           const hash = createHash("sha256");
           for (let off = 0; off < blob.size; off += 4 * 1024 * 1024) hash.update(await reader.read(off, 4 * 1024 * 1024));
           if (blob.size === 0) hash.update(Buffer.alloc(0));
           if (hash.digest("hex") !== blob.sha256) problems.push(`${e.path}: file hash mismatch`);
           else verifiedFiles++;
         } else {
-          // Large files: every chunk still decompresses and hash-verifies inside BlobReader.
-          await reader.read(0, 1);
-          verifiedFiles++;
+          // A larger file is not read back whole on every push (gigabytes, while the person waits). Each of its chunks was checked against
+          // its hash when it arrived; here all of them must still be on record at the right size, and a spread of them is read and hashed.
+          const infos = await chunkInfos(ctx, blob.chunks.map((c) => c.hash));
+          const absent = blob.chunks.filter((c) => infos.get(c.hash)?.size !== c.size).length;
+          if (absent) {
+            problems.push(`${e.path}: ${absent} of ${blob.chunks.length} chunks are missing or the wrong size`);
+            continue;
+          }
+          const last = blob.chunks.length - 1;
+          const picks = new Set(Array.from({ length: LARGE_FILE_SAMPLES }, (_, i) => Math.round((i * last) / (LARGE_FILE_SAMPLES - 1))));
+          for (const i of picks) await readChunk(ctx, blob.chunks[i].hash);
+          largeFiles++;
+          largeChunks += blob.chunks.length;
+          largeRead += picks.size;
         }
       } catch (err) {
         problems.push(`${e.path}: ${(err as Error).message}`);
       }
     }
     const total = verifiedFiles + carried;
+    const large = largeFiles
+      ? `${largeFiles} ${largeFiles === 1 ? "file" : "files"} over ${FULL_HASH_LIMIT / 1024 / 1024} MB: all ${largeChunks.toLocaleString("en-US")} chunks present (each was checked against its hash on arrival), ${largeRead} read back now.`
+      : "";
+    const whole = carried
+      ? `${total} files verified against their SHA-256 and the commit’s Merkle root: ${verifiedFiles} read back now, ${carried} unchanged since the previous commit, which passed.`
+      : `${verifiedFiles} files verified against their SHA-256 and the commit’s Merkle root.`;
     steps.push(
       problems.length
         ? { name: "Chunk integrity", status: "failed", detail: `${problems.length} integrity problems.`, files: problems }
         : {
             name: "Chunk integrity",
             status: "passed",
-            detail: carried
-              ? `${total} files verified against their SHA-256 and the commit’s Merkle root: ${verifiedFiles} read back now, ${carried} unchanged since the previous commit, which passed.`
-              : `${verifiedFiles} files verified against their SHA-256 and the commit’s Merkle root.`,
+            // With only large files, there is no whole-file count to report.
+            detail: [total || !largeFiles ? whole : "The commit’s Merkle root matches.", large].filter(Boolean).join(" "),
           },
     );
   }

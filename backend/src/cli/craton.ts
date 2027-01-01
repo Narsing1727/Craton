@@ -12,7 +12,7 @@ import { dataTypeOf } from "../core/datatypes.ts";
 import { parseCsv, sniffDelimiter } from "../core/csv.ts";
 import { fitByGroup, fitStatistics, numericColumn, rateNse, type Fit } from "../core/fit.ts";
 import { CliError, LocalRepo, handleFor, inSparse, normaliseSparse, parseRemote, saveToken, tokenFor } from "./local.ts";
-import { chunkFile, formatBytes, hintForFile, ignoreRules, readChunkFromFile, walk } from "./files.ts";
+import { chunkFile, formatBytes, hintForFile, ignoreRules, objectBatches, readChunkFromFile, walk } from "./files.ts";
 import { PendingChunks } from "./pending.ts";
 import { Remote, networkReason, unreachableMessage } from "./remote.ts";
 import { compressChunk, decompressChunk, type Hint } from "../core/compress.ts";
@@ -56,6 +56,19 @@ function headTree(repo: LocalRepo): TreeObject | null {
 }
 
 // ── Checkout: write a tree to the working directory ─────────────────────────
+
+/** Remove the half-written files left in a folder by checkouts that were killed (each can be as large as the file it was for); one still running keeps its own. */
+async function dropAbandoned(dir: string) {
+  for (const name of await fsp.readdir(dir)) {
+    const pid = /\.craton-(\d+)\.tmp$/.exec(name)?.[1];
+    if (!pid) continue;
+    try {
+      process.kill(Number(pid), 0); // asks only whether it is running
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ESRCH") await fsp.rm(path.join(dir, name), { force: true });
+    }
+  }
+}
 
 /**
  * Make the working files match `target`, touching only paths that differ from `current`.
@@ -103,6 +116,49 @@ async function checkout(repo: LocalRepo, current: TreeObject | null, target: Tre
       }
     }
   }
+  /** Chunks of the batches just received, decoded and not used yet; they are on disk as well, so a repeat is read from there. */
+  const ready = new Map<string, Buffer>();
+  /** The batch on its way, and the error it ended with if it failed (raised when its chunks are needed). */
+  let coming: Promise<unknown> | null = null;
+  let nextWanted = 0;
+  const have = (h: string) => local.has(h) || ready.has(h) || pending.has(h) || fetched.has(h);
+  const receive = async (batch: string[]) => {
+    const asked = new Set(batch);
+    const frames = await remote!.request<Buffer>("POST", "/chunks/fetch", { hashes: batch });
+    if (frames.length < 69) throw new CliError("The server sent none of the chunks it was asked for.");
+    for (let at = 0; at + 69 <= frames.length; ) {
+      const h = frames.subarray(at, at + 64).toString("latin1");
+      const length = frames.readUInt32BE(at + 64);
+      const stored = frames.subarray(at + 68, at + 69 + length);
+      at += 69 + length;
+      let bytes: Buffer | null = null;
+      try {
+        // Each chunk arrives in its stored encoding; it only counts once it decodes to the bytes its hash names.
+        if (stored.length === length + 1 && asked.has(h)) bytes = decompressChunk(stored, MAX_CHUNK_BYTES);
+      } catch {}
+      if (!bytes || sha256Hex(bytes) !== h) throw new CliError(`Chunk ${h.slice(0, 12)} from the server failed verification.`);
+      fromNetwork++;
+      viaNetwork.add(h);
+      wireBytes += length + 1;
+      fetched.putStored(h, stored);
+      ready.set(h, bytes);
+    }
+    fetched.flush();
+  };
+  /** Ask for the next run of chunks this checkout will need, while the ones already here are being written. */
+  const askAhead = () => {
+    const batch: string[] = [];
+    for (let i = nextWanted; i < wanted.length && batch.length < 200; i++) if (!have(wanted[i])) batch.push(wanted[i]);
+    if (!batch.length) nextWanted = wanted.length;
+    else {
+      const asked = receive(batch).then(() => null, (err) => err ?? new Error("failed"));
+      coming = asked;
+      // Arrived: the next may be asked for. A failure stays until a chunk of it is needed.
+      void asked.then((err) => {
+        if (!err && coming === asked) coming = null;
+      });
+    }
+  };
   const fetchChunk = async (hash: string): Promise<Buffer> => {
     const src = local.get(hash);
     if (src) {
@@ -110,42 +166,31 @@ async function checkout(repo: LocalRepo, current: TreeObject | null, target: Tre
         return await readChunkFromFile(src.abs, src.offset, src.length, hash);
       } catch {}
     }
-    const p = pending.get(hash) ?? fetched.get(hash);
-    if (p) return p;
-    if (!remote) throw new CliError(`Chunk ${hash.slice(0, 12)} isn’t available locally and there’s no remote.`);
-    if (failAfter > 0 && fromNetwork >= failAfter) throw new CliError("The connection was lost. Run the command again to resume.");
-    if (batching && failAfter === 0 && wantedAt.has(hash)) {
-      // A run of the chunks this checkout will need next, in one request; the first is the one wanted now.
-      const start = wantedAt.get(hash)!;
-      const batch: string[] = [];
-      for (let i = start; i < wanted.length && batch.length < 200; i++) {
-        const h = wanted[i];
-        if (!local.has(h) && !pending.has(h) && !fetched.has(h)) batch.push(h);
+    const ahead = batching && failAfter === 0 && wantedAt.has(hash);
+    if (ahead) nextWanted = Math.max(nextWanted, wantedAt.get(hash)!);
+    for (;;) {
+      const now = ready.get(hash);
+      if (now) {
+        ready.delete(hash);
+        if (!coming && ready.size < 40 && nextWanted < wanted.length) askAhead();
+        return now;
       }
-      try {
-        const frames = await remote.request<Buffer>("POST", "/chunks/fetch", { hashes: batch });
-        for (let at = 0; at + 69 <= frames.length; ) {
-          const h = frames.subarray(at, at + 64).toString("latin1");
-          const length = frames.readUInt32BE(at + 64);
-          const encoding = frames[at + 68];
-          const payload = frames.subarray(at + 69, at + 69 + length);
-          at += 69 + length;
-          let bytes: Buffer | null = null;
-          try {
-            // Each chunk arrives in its stored encoding; it only counts once it decodes to the bytes its hash names.
-            if (payload.length === length && batch.includes(h)) bytes = decompressChunk(Buffer.concat([Buffer.from([encoding]), payload]), MAX_CHUNK_BYTES);
-          } catch {}
-          if (!bytes || sha256Hex(bytes) !== h) throw new CliError(`Chunk ${h.slice(0, 12)} from the server failed verification.`);
-          fromNetwork++;
-          viaNetwork.add(h);
-          wireBytes += length + 1;
-          fetched.put(h, bytes);
-        }
-        const got = fetched.get(hash);
-        if (got) return got;
-      } catch (err) {
+      const p = pending.get(hash) ?? fetched.get(hash);
+      if (p) return p;
+      if (!remote) throw new CliError(`Chunk ${hash.slice(0, 12)} isn’t available locally and there’s no remote.`);
+      if (failAfter > 0 && fromNetwork >= failAfter) throw new CliError("The connection was lost. Run the command again to resume.");
+      if (!ahead || !batching) break;
+      if (!coming) {
+        // Nothing on its way holds it: ask from this chunk on.
+        nextWanted = wantedAt.get(hash)!;
+        askAhead();
+        if (!coming) break;
+      }
+      const err = await coming;
+      coming = null;
+      if (err) {
         if ((err as { status?: number }).status !== 404) throw err;
-        batching = false;
+        batching = false; // a server without the batch route
       }
     }
     const data = await remote.request<Buffer>("GET", `/chunks/${hash}`);
@@ -164,6 +209,7 @@ async function checkout(repo: LocalRepo, current: TreeObject | null, target: Tre
   // Build new files into temp files first, so a failed download never leaves a half-written file.
   const staged: { rel: string; tmp: string; entry: TreeEntry }[] = [];
   let currentTmp: string | null = null;
+  const tidied = new Set<string>();
   try {
     for (const ch of changes) {
       if (ch.change === "removed") continue;
@@ -182,6 +228,8 @@ async function checkout(repo: LocalRepo, current: TreeObject | null, target: Tre
       const tmp = `${repo.abs(ch.path)}.craton-${process.pid}.tmp`;
       currentTmp = tmp;
       await fsp.mkdir(path.dirname(tmp), { recursive: true });
+      if (!tidied.has(path.dirname(tmp))) await dropAbandoned(path.dirname(tmp));
+      tidied.add(path.dirname(tmp));
       const fh = await fsp.open(tmp, "w");
       const whole = createHash("sha256");
       try {
@@ -311,11 +359,14 @@ async function cmdAdd() {
     const worker = async () => {
       for (let rel = queue.shift(); rel !== undefined; rel = queue.shift()) {
         const prev = index.entries[rel];
-        const cf = await chunkFile(repo.abs(rel), true);
+        // What the version staged before this one holds is already staged or on the server, so a small edit to a huge file stages only the edit.
+        const held = new Set(prev && repo.hasObject(prev.blob) ? repo.blob(prev.blob).chunks.map((c) => c.hash) : []);
+        const hint = hintForFile(repo.abs(rel));
+        const cf = await chunkFile(repo.abs(rel), (hash, data) => {
+          if (!held.has(hash)) pending.put(hash, data, hint);
+        });
         const blobId = repo.putObject(cf.blob);
         if (prev?.blob !== blobId) {
-          const hint = hintForFile(repo.abs(rel));
-          for (const c of cf.chunks) pending.put(c.hash, c.data!, hint);
           changed++;
           bytes += cf.size;
           chunkCount += cf.chunks.length;
@@ -450,6 +501,31 @@ async function cmdLog() {
   }
   if (asJson) return out(JSON.stringify(repo.log(tip, n).map((c) => ({ sha: c.id, author: c.author, timestamp: c.timestamp, message: c.message, parents: c.parents })), null, 2));
   for (const c of repo.log(tip, n)) out(`${shortId(c.id)}  ${c.timestamp.slice(0, 16).replace("T", " ")}  ${c.author.padEnd(10)}  ${c.message.split("\n")[0]}`);
+}
+
+/**
+ * The staged chunks a push of `commits` did not deliver: those of commits on other branches, and of files staged but not committed. They may be the
+ * only copy of that work (the working files can already show another branch), so a push must leave them where they are.
+ */
+function stillNeeded(repo: LocalRepo, commits: (CommitObject & { id: string })[]): Set<string> {
+  const pushed = new Set(commits.map((c) => c.id));
+  const delivered = new Set<string>();
+  const waiting = new Set<string>();
+  const blobsOf = (commits: { tree: string }[], into: Set<string>) => {
+    // A clone holds the files of its tip, not of every older commit: what is not here has nothing staged.
+    for (const c of commits) if (repo.hasObject(c.tree)) for (const e of repo.tree(c.tree).entries) into.add(e.blob);
+  };
+  for (const b of repo.branches()) {
+    const tip = repo.ref(b);
+    if (tip && !pushed.has(tip)) blobsOf(repo.log(tip, 100_000).filter((c) => !pushed.has(c.id)), waiting);
+  }
+  for (const e of Object.values(repo.index().entries)) waiting.add(e.blob);
+  blobsOf(commits.slice(0, 1), delivered);
+  // Usually everything is in the newest commit; only when something is not are the older ones read too.
+  if ([...waiting].some((id) => !delivered.has(id))) blobsOf(commits.slice(1), delivered);
+  const keep = new Set<string>();
+  for (const id of waiting) if (!delivered.has(id) && repo.hasObject(id)) for (const c of repo.blob(id).chunks) keep.add(c.hash);
+  return keep;
 }
 
 async function cmdPush() {
@@ -592,12 +668,12 @@ async function cmdPush() {
 
   // Objects in dependency order, then move the branch (compare-and-swap on the server's tip).
   const order = [...[...blobs].filter(([id]) => needObj.has(id)).map(([, o]) => o), ...[...trees].filter(([id]) => needObj.has(id)).map(([, o]) => o), ...[...commits].reverse().filter((c) => needObj.has(c.id)).map(({ id: _id, ...c }) => c as CommitObject)];
-  for (let i = 0; i < order.length; i += 500) await remote.request("POST", "/objects", { objects: order.slice(i, i + 500) });
+  for (const batch of objectBatches(order)) await remote.request("POST", "/objects", { objects: batch });
   const refs = await remote.request<{ branches: { name: string; commit_id: string }[] }>("GET", "/refs");
   const expected = refs.branches.find((b) => b.name === branch)?.commit_id ?? null;
   try {
     const res = await remote.request<{ updated: boolean; checks: { status: string; steps: { name: string; status: string; detail: string }[] } | null }>("POST", `/refs/heads/${branch}`, { commit: tip, expected, ...(allowSecrets ? { allowSecrets } : {}) });
-    pending.clear();
+    pending.keepOnly(stillNeeded(repo, commits));
     if (json) {
       return ev({ event: "done", updated: res.updated, branch, from: expected, to: tip, checks: res.checks ? { status: res.checks.status, steps: res.checks.steps.map((x) => ({ name: x.name, status: x.status, detail: x.detail })) } : null });
     }

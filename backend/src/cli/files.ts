@@ -101,10 +101,10 @@ export async function waitUntilStable(abs: string, timeoutMs = 15_000) {
   return prev;
 }
 
-export type ChunkedFile = { blob: BlobObject; size: number; mtimeMs: number; chunks: { hash: string; offset: number; length: number; data?: Buffer }[] };
+export type ChunkedFile = { blob: BlobObject; size: number; mtimeMs: number; chunks: { hash: string; offset: number; length: number }[] };
 
-/** Chunk a file and build its blob. Fails if the file changes while it's being read. */
-export async function chunkFile(abs: string, keepData = false): Promise<ChunkedFile> {
+/** Chunk a file and build its blob, handing each chunk's bytes to `onChunk` as they are read (a file can be many GB, so they are not kept). Fails if the file changes while it's being read. */
+export async function chunkFile(abs: string, onChunk?: (hash: string, data: Buffer) => void): Promise<ChunkedFile> {
   const before = await waitUntilStable(abs);
   const whole = createHash("sha256");
   const chunks: ChunkedFile["chunks"] = [];
@@ -117,7 +117,8 @@ export async function chunkFile(abs: string, keepData = false): Promise<ChunkedF
       : fs.createReadStream(abs, { highWaterMark: 4 * 1024 * 1024 });
   for await (const c of chunkStream(source, config.chunking)) {
     whole.update(c.data);
-    chunks.push({ hash: c.hash, offset: c.offset, length: c.length, data: keepData ? c.data : undefined });
+    chunks.push({ hash: c.hash, offset: c.offset, length: c.length });
+    onChunk?.(c.hash, c.data);
   }
   const after = await fsp.stat(abs);
   if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
@@ -180,4 +181,24 @@ export function hintForFile(abs: string): Hint {
   } finally {
     if (fd !== null) fs.closeSync(fd);
   }
+}
+
+/**
+ * A push's objects (file, tree and commit records) in the order given, split into requests. A file's record lists its chunks, about half a
+ * megabyte per GB, so a request is limited by size as well as by count; one larger than the limit goes alone.
+ */
+export function* objectBatches<T extends { type: string }>(objects: T[], maxBytes = 4 * 1024 * 1024, maxCount = 500): Generator<T[]> {
+  let batch: T[] = [];
+  let size = 0;
+  for (const o of objects) {
+    const length = JSON.stringify(o).length;
+    if (batch.length && (batch.length >= maxCount || size + length > maxBytes)) {
+      yield batch;
+      batch = [];
+      size = 0;
+    }
+    batch.push(o);
+    size += length;
+  }
+  if (batch.length) yield batch;
 }

@@ -228,10 +228,28 @@ function assertReadable(ifd: Ifd) {
 
 /**
  * Decoded strips and tiles, kept per image while it is open, so the next window or map tile over the same part of a file does not decompress it
- * again. Bounded by count per image; the oldest go first. A block being decoded is shared, never decoded twice at once.
+ * again. One budget in bytes for every open file together (a block can be a megabyte, and a file has many images); the oldest go first. A block
+ * being decoded is shared, never decoded twice at once.
  */
 const decodedBlocks = new WeakMap<Ifd, { done: Map<number, Buffer>; pending: Map<number, Promise<Buffer>> }>();
-const BLOCKS_PER_IMAGE = 256;
+const DECODED_BYTES_MAX = 256 * 1024 * 1024;
+const decodedOrder = new Set<{ from: Map<number, Buffer>; index: number; bytes: number }>();
+let decodedBytes = 0;
+
+function keepDecoded(from: Map<number, Buffer>, index: number, b: Buffer) {
+  from.set(index, b);
+  decodedOrder.add({ from, index, bytes: b.length });
+  decodedBytes += b.length;
+  for (const oldest of decodedOrder) {
+    if (decodedBytes <= DECODED_BYTES_MAX || decodedOrder.size === 1) break;
+    decodedOrder.delete(oldest);
+    oldest.from.delete(oldest.index);
+    decodedBytes -= oldest.bytes;
+  }
+}
+
+/** Bytes of decoded blocks in memory now (for tests). */
+export const decodedBytesHeld = () => decodedBytes;
 
 /** First-band values of one image, a pixel at a time, decoding each strip or tile once. A pixel whose block is already decoded comes back as a number, not a promise. */
 function sampler(ifd: Ifd, read: Read) {
@@ -252,8 +270,7 @@ function sampler(ifd: Ifd, read: Read) {
         const need = w * rows * spp * bps;
         if (b.length < need) b = Buffer.concat([b, Buffer.alloc(need - b.length)]);
         unpredict(ifd, b, w, rows);
-        cache.set(index, b);
-        if (cache.size > BLOCKS_PER_IMAGE) cache.delete(cache.keys().next().value!);
+        keepDecoded(cache, index, b);
         return b;
       })().finally(() => pending.delete(index));
       pending.set(index, p);

@@ -285,14 +285,18 @@ export function createApp(ctx: Ctx) {
     }
     await next();
     // Cache whatever this attempt produced — including an error — so a retry with the same key
-    // always sees the same outcome, then hand the client an identical copy (a Response body can
-    // only be read once).
-    if (c.res) {
-      const body = await c.res.clone().text();
-      const headers: [string, string][] = [];
-      c.res.headers.forEach((v, k) => k.toLowerCase() !== "set-cookie" && headers.push([k, v]));
-      await idempotency.set(key, c.res.status, headers, body);
-    }
+    // always sees the same outcome. Except "not now" (429, 503): nothing was applied, and the retry is
+    // the client doing what it was told. And except bytes (a batched chunk download, megabytes that
+    // change nothing): they would fill the cache and not survive being kept as text.
+    const res = c.res;
+    if (!res || res.status === 429 || res.status === 503) return;
+    if (res.body && !textual.test(res.headers.get("Content-Type") ?? "")) return;
+    // Read once and rebuilt, not cloned, for the reason given at jsonEtag above.
+    const bytes = res.body ? new Uint8Array(await res.arrayBuffer()) : null;
+    if (bytes) c.res = new Response(bytes, { status: res.status, statusText: res.statusText, headers: new Headers(res.headers) });
+    const headers: [string, string][] = [];
+    res.headers.forEach((v, k) => k.toLowerCase() !== "set-cookie" && headers.push([k, v]));
+    await idempotency.set(key, res.status, headers, bytes ? Buffer.from(bytes).toString("utf8") : "");
   });
 
   async function limit(c: Context<Env>, key: string, w: { max: number; windowMs: number }, message: string) {
@@ -356,10 +360,12 @@ export function createApp(ctx: Ctx) {
   const CHUNK_BATCH_MAX_CHUNKS = 1000;
   /** A batched download stops adding chunks once it holds this many bytes. */
   const CHUNK_FETCH_SOFT_BYTES = 8 * 1024 * 1024;
-  /** JSON bodies are small (the biggest is a batch of 500 objects); 16 MB is far above any real one. */
+  /** JSON bodies are small; 16 MB is far above any real one. */
   const JSON_BODY_MAX = 16 * 1024 * 1024;
-  const body = async <T>(c: Context<Env>): Promise<T> => {
-    const raw = await readLimited(c, JSON_BODY_MAX);
+  /** Except a pushed file's record, which lists its chunks: about 0.7 MB per GB, so this is a file of some 90 GB. */
+  const OBJECTS_BODY_MAX = 64 * 1024 * 1024;
+  const body = async <T>(c: Context<Env>, max = JSON_BODY_MAX): Promise<T> => {
+    const raw = await readLimited(c, max);
     try {
       return JSON.parse(raw.toString("utf8")) as T;
     } catch {
@@ -1329,13 +1335,10 @@ export function createApp(ctx: Ctx) {
     }
     // The plan limit is judged over the whole batch before anything is written, counting what is new by its stored size.
     let incoming = 0;
-    for (const it of items) {
-      if (await chunks.visibleToRepo(ctx, repo, it.hash)) continue;
-      incoming += it.stored.length;
-      await plans.assertStorageAvailable(ctx, repo, incoming);
-    }
-    // Stored a few at a time: against an object store each put is a round trip, and they do not depend on each other.
-    const results = await chunks.mapLimit(items, chunks.storeConcurrency(ctx), (it) => chunks.putStored(ctx, repo, it.hash, it.stored));
+    const unseen = new Set(await chunks.missingChunks(ctx, repo, items.map((it) => it.hash)));
+    for (const it of items) if (unseen.has(it.hash)) incoming += it.stored.length;
+    if (incoming) await plans.assertStorageAvailable(ctx, repo, incoming);
+    const results = await chunks.putStoredMany(ctx, repo, items);
     return c.json({ stored: results.length, chunks: results }, 201);
   });
   // The other direction: POST the hashes wanted (JSON, up to 500) and receive frames, in the same layout as the batched
@@ -1346,23 +1349,18 @@ export function createApp(ctx: Ctx) {
     const b = await body<{ hashes: string[] }>(c);
     if (!Array.isArray(b.hashes) || b.hashes.length === 0 || b.hashes.length > 500) throw badRequest("Send between 1 and 500 hashes.");
     const frames: Buffer[] = [];
-    let total = 0;
-    let count = 0;
-    for (const hash of b.hashes) {
-      if (typeof hash !== "string") throw badRequest("Hashes are strings.");
-      // Chunks go out as stored (hash, payload length, encoding byte, payload): what travels is the compressed form,
-      // and the client decodes and re-hashes it.
-      const stored = await chunks.getStoredChunk(ctx, repo, hash);
+    if (b.hashes.some((h) => typeof h !== "string")) throw badRequest("Hashes are strings.");
+    // Chunks go out as stored (hash, payload length, encoding byte, payload): what travels is the compressed form,
+    // and the client decodes and re-hashes it.
+    const found = await chunks.getStoredChunks(ctx, repo, b.hashes, CHUNK_FETCH_SOFT_BYTES);
+    for (const { hash, stored } of found) {
       const header = Buffer.alloc(69);
       header.write(hash, 0, 64, "latin1");
       header.writeUInt32BE(stored.length - 1, 64);
       header[68] = stored[0];
       frames.push(header, stored.subarray(1));
-      total += stored.length;
-      count++;
-      if (total >= CHUNK_FETCH_SOFT_BYTES) break;
     }
-    return new Response(new Uint8Array(Buffer.concat(frames)), { status: 200, headers: { "content-type": "application/octet-stream", "x-craton-chunks": String(count) } });
+    return new Response(new Uint8Array(Buffer.concat(frames)), { status: 200, headers: { "content-type": "application/octet-stream", "x-craton-chunks": String(found.length) } });
   });
   v1.get("/repos/:owner/:repo/chunks/:hash", async (c) => {
     const data = await chunks.getChunk(ctx, await repoFor(c), c.req.param("hash"));
@@ -1373,7 +1371,7 @@ export function createApp(ctx: Ctx) {
     return c.json({ missing: await history.missingObjects(ctx, await repoFor(c, "write"), b.ids ?? []) });
   });
   v1.post("/repos/:owner/:repo/objects", async (c) => {
-    const b = await body<{ objects: unknown[] }>(c);
+    const b = await body<{ objects: unknown[] }>(c, OBJECTS_BODY_MAX);
     if (!Array.isArray(b.objects)) throw badRequest("Send { objects: [...] }.");
     return c.json(await history.registerObjects(ctx, await repoFor(c, "write"), b.objects), 201);
   });
@@ -1711,14 +1709,7 @@ export function createApp(ctx: Ctx) {
       const data = await new chunks.BlobReader(ctx, blob).read(range.start, end - range.start + 1);
       return c.body(new Uint8Array(data), 206, { ...headers, "content-range": `bytes ${range.start}-${end}/${blob.size}`, "content-length": String(data.length) });
     }
-    let next = 0;
-    const body = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        if (next >= blob.chunks.length) return controller.close();
-        controller.enqueue(new Uint8Array(await chunks.readChunk(ctx, blob.chunks[next++].hash)));
-      },
-    });
-    return c.body(body, 200, { ...headers, "content-length": String(blob.size) });
+    return c.body(archive.blobStream(ctx, blob), 200, { ...headers, "content-length": String(blob.size) });
   });
 
   // Every file path at a ref, with sizes: all "Go to file" needs, without the manifest's blobs.
