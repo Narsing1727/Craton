@@ -6,7 +6,8 @@ node_modules
 .env*
 Dockerfile
 .dockerignore
-scripts
+scripts/*
+!scripts/copy-maplibre.mjs
 test
 _parked
 tsconfig.tsbuildinfo

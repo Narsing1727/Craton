@@ -24,6 +24,8 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+# The map worker, copied there from node_modules by the prebuild step.
+COPY --from=build /app/public ./public
 USER node
 EXPOSE 3100
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=4 \

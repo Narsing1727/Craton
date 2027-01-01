@@ -6,14 +6,38 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ChunkStore } from "./chunk-store.ts";
 
+/** The disk is nearly full: new data is refused (HTTP 507), everything stored stays readable. */
+export class DiskFullError extends Error {
+  constructor() {
+    super("The disk that holds the chunks is nearly full.");
+    this.name = "DiskFullError";
+  }
+}
+
 export class FsStore implements ChunkStore {
   readonly kind = "local-disk";
   private readonly root: string;
   /** Chunks being replaced right now: a read waits for the new file to be in place (on Windows a read can otherwise land in the gap and see nothing). */
   private readonly replacing = new Map<string, Promise<void>>();
 
-  constructor(root: string) {
+  private readonly minFreeBytes: number;
+  private free = { at: 0, bytes: Infinity };
+
+  constructor(root: string, minFreeBytes = 0) {
     this.root = root;
+    this.minFreeBytes = minFreeBytes;
+  }
+
+  /** Asks the disk at most once a second and counts what is written in between. */
+  private async makeSureOfRoom(bytes: number) {
+    if (!this.minFreeBytes) return;
+    if (Date.now() - this.free.at > 1000) {
+      await fs.mkdir(this.root, { recursive: true });
+      const s = await fs.statfs(this.root);
+      this.free = { at: Date.now(), bytes: s.bavail * s.bsize };
+    }
+    if (this.free.bytes - bytes < this.minFreeBytes) throw new DiskFullError();
+    this.free.bytes -= bytes;
   }
 
   private pathFor(hash: string) {
@@ -27,6 +51,7 @@ export class FsStore implements ChunkStore {
       await fs.access(file);
       return; // already stored; content-addressed writes are idempotent
     } catch {}
+    await this.makeSureOfRoom(stored.length);
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomUUID()}.tmp`;
     await fs.writeFile(tmp, stored);

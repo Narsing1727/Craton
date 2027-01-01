@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { StorageUnavailableError } from "../storage/resilient.ts";
+import { DiskFullError } from "../storage/fs-store.ts";
 import { lifecycle } from "./lifecycle.ts";
 import { startTrace } from "./trace.ts";
 import { compress } from "hono/compress";
@@ -243,6 +244,10 @@ export function createApp(ctx: Ctx) {
       console.error(`object store unavailable: ${err.message}`);
       c.header("Retry-After", String(err.retryAfterSeconds));
       return c.json({ error: { code: "storage_unavailable", message: "Craton can’t reach its file storage right now. Nothing was lost; try again in a few seconds." } }, 503);
+    }
+    if (err instanceof DiskFullError) {
+      console.error(err.message);
+      return c.json({ error: { code: "storage_full", message: "This Craton server is out of room for new data. Everything already stored is safe and can still be downloaded." } }, 507);
     }
     console.error(`[${c.res.headers.get("X-Request-Id") ?? "-"}]`, err);
     return c.json({ error: { code: "internal", message: "Something went wrong on our side." } }, 500);

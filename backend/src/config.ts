@@ -165,9 +165,12 @@ export const config = {
   /** DECISIONS.md #2: store byte-identical originals; no format conversion on ingest. */
   normalizeOnIngest: false,
 
+  /** With chunks on the local disk: refuse new ones when less than this is free, so a full disk never stops the database next to them. 0 = off. */
+  minFreeDiskBytes: Math.max(0, Number(env.CRATON_MIN_FREE_DISK_GB ?? 0) || 0) * 1024 ** 3,
+
   /** DECISIONS.md #1: plan limits, bytes stored after deduplication (design doc numbers). */
   plans: {
-    free: { storageBytes: 20 * 1024 ** 3, privateRepos: 3 },
+    free: { storageBytes: Math.round((Number(env.CRATON_FREE_STORAGE_GB ?? 20) > 0 ? Number(env.CRATON_FREE_STORAGE_GB ?? 20) : 20) * 1024 ** 3), privateRepos: 3 },
     team: { storageBytes: 200 * 1024 ** 3, privateRepos: Infinity },
   },
 
