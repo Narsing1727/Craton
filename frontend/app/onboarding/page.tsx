@@ -1,3 +1,4 @@
+import { PUBLIC_API } from "@/lib/public-api";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -12,7 +13,7 @@ export default async function OnboardingPage() {
   return (
     <OnboardingFlow
       user={{ handle: user.handle, name: user.name === user.handle ? "" : user.name, role: user.role, orgs: user.writableOwners.filter((o) => o !== user.handle) }}
-      server={process.env.CRATON_API_URL ?? "http://localhost:4000"}
+      server={PUBLIC_API}
     />
   );
 }

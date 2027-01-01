@@ -13,7 +13,6 @@ import { DataTypeBadge } from "@/components/data-type-badge";
 import { InView } from "@/components/ui/in-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { repos as demoRepos } from "@/lib/data";
 import { formatBytes } from "@/lib/format";
 import { loadCommit, loadCommits, loadPulls, loadRepo, loadRepos, loadStorage } from "@/lib/source";
 import { previewable, renderMeta } from "@/lib/api";
@@ -43,11 +42,81 @@ const entryPoints = [
   },
 ];
 
+const Hero = () => (
+  <section className="w-full border-b border-border/30">
+    <div className="flex w-full flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8 xl:px-10 lg:flex-row lg:items-end lg:justify-between">
+      <div>
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Version control for hydro and GIS data</h1>
+        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">
+          A working repository for terrain, surveys, model inputs, and results. Craton keeps the exact data history your team needs to review, reproduce, and certify.
+        </p>
+        <p className="mt-3 text-xs text-muted-foreground">Free to start. No credit card.</p>
+      </div>
+      <div className="flex flex-wrap gap-2 shrink-0">
+        <Button href="/signup">
+          Get started free
+          <ArrowRight data-icon="inline-end" />
+        </Button>
+        <Button variant="outline" href="/explore">
+          Browse public data
+        </Button>
+      </div>
+    </div>
+  </section>
+);
+
+/** What people come for. Two of them open on the featured repository, or on the features page while there is none. */
+const EntryPoints = ({ base }: { base?: string }) => (
+  <section className="w-full border-t border-border/30">
+    <div className="grid grid-cols-1 w-full gap-px px-4 py-6 sm:px-6 lg:px-8 xl:px-10 md:grid-cols-3">
+      {entryPoints.map((item, i) => (
+        <InView key={item.title} once transition={{ duration: 0.3, delay: i * 0.05 }}>
+          <Link href={item.href.startsWith("REPO") ? (base ? item.href.replace(/^REPO/, base) : "/features") : item.href} className="group block border border-border/30 p-5 transition-colors hover:bg-muted/30">
+            <item.icon className="size-4 text-accent" />
+            <h2 className="mt-5 text-sm font-semibold">{item.title}</h2>
+            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{item.body}</p>
+            <span className="mt-5 flex items-center gap-1 text-xs font-medium group-hover:underline">{item.action}<ArrowRight className="size-3" /></span>
+          </Link>
+        </InView>
+      ))}
+    </div>
+  </section>
+);
+
+const Closing = () => (
+  <section className="w-full border-t border-border/30">
+    <div className="flex w-full flex-col gap-4 px-4 py-10 sm:px-6 lg:px-8 xl:px-10 md:flex-row md:items-center md:justify-between">
+      <div>
+        <h2 className="text-lg font-semibold">Your data, with its whole history</h2>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground text-pretty">
+          Create a repository, push a DEM, a shapefile or a HEC-RAS project from the command line, and see its history, map previews and checks on the website.
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <Button href="/signup">Create your account</Button>
+        <Button variant="ghost" href="/login">
+          Sign in
+        </Button>
+      </div>
+    </div>
+  </section>
+);
+
+/** The same page on a server with no public repository yet: nothing to show a real change from, so that part is left out. */
+const HomeWithoutProjects = () => (
+  <AppShell>
+    <Hero />
+    <EntryPoints />
+    <Closing />
+  </AppShell>
+);
+
 // Signed-in people go straight to the dashboard (proxy.ts), so this page is for visitors.
 export default async function HomePage() {
   // The featured project: the public repository with the widest mix of data (a full model), then stars.
   const { repos } = await loadRepos();
-  const project = [...repos].filter((r) => r.visibility === "public").sort((a, b) => b.tags.length - a.tags.length || b.stars - a.stars)[0] ?? demoRepos[0];
+  const project = [...repos].filter((r) => r.visibility === "public").sort((a, b) => b.tags.length - a.tags.length || b.stars - a.stars)[0] as (typeof repos)[number] | undefined;
+  if (!project) return <HomeWithoutProjects />;
   const [summary, storage, { pulls }] = await Promise.all([
     loadRepo(project.owner, project.name),
     loadStorage(project.owner, project.name),
@@ -86,26 +155,7 @@ export default async function HomePage() {
 
   return (
     <AppShell>
-      <section className="w-full border-b border-border/30">
-        <div className="flex w-full flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8 xl:px-10 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="font-serif text-3xl font-semibold md:text-4xl">Version control for hydro and GIS data</h1>
-            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">
-              A working repository for terrain, surveys, model inputs, and results. Craton keeps the exact data history your team needs to review, reproduce, and certify.
-            </p>
-            <p className="mt-3 text-xs text-muted-foreground">Free to start. No credit card.</p>
-          </div>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <Button href="/signup">
-              Get started free
-              <ArrowRight data-icon="inline-end" />
-            </Button>
-            <Button variant="outline" href="/explore">
-              Browse public data
-            </Button>
-          </div>
-        </div>
-      </section>
+      <Hero />
 
       <section className="grid grid-cols-1 w-full gap-6 px-4 py-6 sm:px-6 lg:px-8 xl:px-10 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="border border-border/30">
@@ -200,37 +250,8 @@ export default async function HomePage() {
         </aside>
       </section>
 
-      <section className="w-full border-t border-border/30">
-        <div className="grid grid-cols-1 w-full gap-px px-4 py-6 sm:px-6 lg:px-8 xl:px-10 md:grid-cols-3">
-          {entryPoints.map((item, i) => (
-            <InView key={item.title} once transition={{ duration: 0.3, delay: i * 0.05 }}>
-              <Link href={item.href.replace(/^REPO/, base)} className="group block border border-border/30 p-5 transition-colors hover:bg-muted/30">
-                <item.icon className="size-4 text-accent" />
-                <h2 className="mt-5 text-sm font-semibold">{item.title}</h2>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{item.body}</p>
-                <span className="mt-5 flex items-center gap-1 text-xs font-medium group-hover:underline">{item.action}<ArrowRight className="size-3" /></span>
-              </Link>
-            </InView>
-          ))}
-        </div>
-      </section>
-
-      <section className="w-full border-t border-border/30">
-        <div className="flex w-full flex-col gap-4 px-4 py-10 sm:px-6 lg:px-8 xl:px-10 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">Your data, with its whole history</h2>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground text-pretty">
-              Create a repository, push a DEM, a shapefile or a HEC-RAS project from the command line, and see its history, map previews and checks on the website.
-            </p>
-          </div>
-          <div className="flex shrink-0 gap-2">
-            <Button href="/signup">Create your account</Button>
-            <Button variant="ghost" href="/login">
-              Sign in
-            </Button>
-          </div>
-        </div>
-      </section>
+      <EntryPoints base={base} />
+      <Closing />
     </AppShell>
   );
 }

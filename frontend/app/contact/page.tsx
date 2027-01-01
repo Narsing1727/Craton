@@ -5,7 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/craton-ui";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { CONTACT_EMAIL } from "@/lib/site";
+import { CONTACT_EMAIL, CONTACT_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Contact",
@@ -21,7 +21,7 @@ export default function ContactPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Mail className="size-4 text-accent" aria-hidden /> Email
+              <Mail className="size-4 text-accent" aria-hidden /> {CONTACT_EMAIL || !CONTACT_URL ? "Email" : "Write to us"}
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
@@ -32,6 +32,13 @@ export default function ContactPage() {
                 </p>
                 <div>
                   <Button render={<a href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Craton question")}`} />}>Email us</Button>
+                </div>
+              </>
+            ) : CONTACT_URL ? (
+              <>
+                <p>Write to us with the form on our website. Include your username and the repository, if it’s about one. Craton is run by a small team, so replies can take a few days.</p>
+                <div>
+                  <Button render={<a href={CONTACT_URL} />}>Open the contact form</Button>
                 </div>
               </>
             ) : (

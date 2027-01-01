@@ -19,6 +19,9 @@ import { compressChunk, decompressChunk, type Hint } from "../core/compress.ts";
 import { commandDoc, completionScript, detailText, listText, SHELLS, type Shell } from "./commands.ts";
 import { applyLocks, listLocksCommand, lockCommand, releaseReadOnly, repoPathOf, unlockCommand, whoAmI, type RemoteLock } from "./locks.ts";
 
+/** Where `owner/repo` lives when no address is given. Set CRATON_SERVER to use your own server. */
+const DEFAULT_SERVER = (process.env.CRATON_SERVER || "https://craton-api.nerolith.in").replace(/\/+$/, "");
+
 // ── Argument helpers ────────────────────────────────────────────────────────
 
 const argv = process.argv.slice(2);
@@ -45,7 +48,7 @@ const out = (s = ""): void => {
 
 function remoteFor(repo: LocalRepo): Remote {
   const url = repo.config().remote;
-  if (!url) throw new CliError("No remote. Add one: craton remote add origin http://localhost:4000/owner/repo");
+  if (!url) throw new CliError(`No remote. Add one: craton remote add origin ${DEFAULT_SERVER}/owner/repo`);
   const r = parseRemote(url);
   return new Remote(r.server, r.owner, r.name, tokenFor(r.server));
 }
@@ -297,7 +300,7 @@ async function cmdInit() {
   fs.mkdirSync(dir, { recursive: true });
   LocalRepo.init(dir, { remote: remote ?? null, branch });
   out(`Initialized an empty Craton repository in ${path.join(dir, ".craton")}`);
-  if (!remote) out("Next: craton remote add origin http://localhost:4000/<owner>/<repo>");
+  if (!remote) out(`Next: craton remote add origin ${DEFAULT_SERVER}/<owner>/<repo>`);
 }
 
 async function cmdRemote() {
@@ -312,12 +315,12 @@ async function cmdRemote() {
 
 async function cmdAuth() {
   if (rest[0] !== "login") {
-    out("Usage: craton auth login --token <token> [--server http://localhost:4000]");
+    out(`Usage: craton auth login --token <token> [--server ${DEFAULT_SERVER}]`);
     return;
   }
   rest.shift();
   const token = opt("token") ?? process.env.CRATON_TOKEN;
-  const server = (opt("server") ?? "http://localhost:4000").replace(/\/+$/, "");
+  const server = (opt("server") ?? DEFAULT_SERVER).replace(/\/+$/, "");
   if (!token) throw new CliError("Pass --token. Create one in Settings → Personal access tokens.");
   const res = await fetch(`${server}/v1/user`, { headers: { authorization: `Bearer ${token}` } }).catch((err) => {
     throw new CliError(unreachableMessage(server, err));
@@ -699,8 +702,8 @@ async function fetchCommits(remote: Remote, repo: LocalRepo, ref: string) {
 async function cmdClone() {
   const json = flag("json");
   const target = rest[0];
-  if (!target) throw new CliError("Usage: craton clone owner/repo [folder]   (or a full URL: http://localhost:4000/owner/repo)");
-  const url = target.startsWith("http") ? target : `${(opt("server") ?? "http://localhost:4000").replace(/\/+$/, "")}/${target}`;
+  if (!target) throw new CliError(`Usage: craton clone owner/repo [folder]   (or a full URL: ${DEFAULT_SERVER}/owner/repo)`);
+  const url = target.startsWith("http") ? target : `${(opt("server") ?? DEFAULT_SERVER).replace(/\/+$/, "")}/${target}`;
   const r = parseRemote(url);
   const remote = new Remote(r.server, r.owner, r.name, tokenFor(r.server));
   const refs = await remote.request<{ branches: { name: string; commit_id: string }[]; defaultBranch: string }>("GET", "/refs");

@@ -15,7 +15,7 @@ export default function FormatsPage() {
   return (
     <AppShell>
       <PageHero title="Supported formats" lead="Any file can be stored: it is kept byte for byte, split into chunks, and checked against its hash. For the formats below Craton also opens the file, reads its header and compares versions in a way that suits it.">
-        <Button render={<Link href={`/${FEATURED_REPO}`} />}>See a real repository</Button>
+        <Button render={<Link href={FEATURED_REPO ? `/${FEATURED_REPO}` : "/explore"} />}>{FEATURED_REPO ? "See a real repository" : "Browse public data"}</Button>
       </PageHero>
 
       <PageSection title="What happens to each kind of file">

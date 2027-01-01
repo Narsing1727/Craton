@@ -287,7 +287,7 @@ export function OnboardingFlow({ user, server }: Props) {
             )}
             <div className="flex flex-col gap-2 border border-border p-4">
               <p className="text-sm font-medium">2. Install and sign in</p>
-              <CommandLine command="cd backend && npm install && npm link" />
+              <CommandLine command="git clone https://github.com/Narsing1727/Craton && cd Craton/backend && npm install && npm link" />
               <CommandLine command={`craton auth login --token ${token ?? "<token>"} --server ${server}`} />
             </div>
             <div className="flex flex-col gap-2 border border-border p-4">

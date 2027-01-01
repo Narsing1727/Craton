@@ -34,7 +34,7 @@ export default async function DeveloperSettingsPage() {
               <ol className="flex flex-col gap-4 text-sm">
                 <li className="flex flex-col gap-1.5">
                   <span className="text-muted-foreground">1. Install it from the Craton source (Node.js 23.6 or later)</span>
-                  <CommandLine command="cd backend && npm install && npm link" />
+                  <CommandLine command="git clone https://github.com/Narsing1727/Craton && cd Craton/backend && npm install && npm link" />
                 </li>
                 <li className="flex flex-col gap-1.5">
                   <span className="text-muted-foreground">2. Create a token with the repo scope, then sign in with it</span>

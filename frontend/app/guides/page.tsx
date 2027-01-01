@@ -1,3 +1,4 @@
+import { PUBLIC_API } from "@/lib/public-api";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
@@ -16,8 +17,8 @@ const guides: { id: string; title: string; lead: string; steps: Step[] }[] = [
     title: "Version a HEC-RAS model",
     lead: "Put a model and its terrain under version control from your own folder.",
     steps: [
-      { text: "Make a personal access token in Settings, under Personal access tokens, and sign the command line in with it.", command: "craton auth login --token crt_pat_… --server http://localhost:4000" },
-      { text: "Start a repository in the model folder and say where it lives. Create the empty repository on the website first, from New.", command: "craton init . --remote http://localhost:4000/you/river-model" },
+      { text: "Make a personal access token in Settings, under Personal access tokens, and sign the command line in with it.", command: `craton auth login --token crt_pat_… --server ${PUBLIC_API}` },
+      { text: "Start a repository in the model folder and say where it lives. Create the empty repository on the website first, from New.", command: `craton init . --remote ${PUBLIC_API}/you/river-model` },
       { text: "Add the terrain and the model, and record the first version.", command: "craton add terrain/ model/\ncraton commit -m \"Initial import\"" },
       { text: "Upload it. Only chunks the server does not already have are sent, and an interrupted push carries on where it stopped.", command: "craton push" },
       { text: "Open the repository on the website. The checks for coordinate system, datum, nodata and model references have run on the push." },
@@ -41,7 +42,7 @@ const guides: { id: string; title: string; lead: string; steps: Step[] }[] = [
     steps: [
       { text: "For a person outside the team, open the repository's Settings, then Sharing, and make a link to one version. It expires, and its address is the only password, so send it only to them." },
       { text: "For everyone, make the repository public. Anyone can browse its files on the website and clone it." },
-      { text: "To take only part of a large repository, name the folders you need.", command: `craton clone ${FEATURED_REPO} --only terrain/` },
+      { text: "To take only part of a large repository, name the folders you need.", command: `craton clone ${FEATURED_REPO ?? "owner/repo"} --only terrain/` },
     ],
   },
   {

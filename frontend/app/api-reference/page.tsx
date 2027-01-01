@@ -1,3 +1,4 @@
+import { PUBLIC_API } from "@/lib/public-api";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Bot, Braces, KeyRound, ShieldCheck, TriangleAlert, Upload } from "lucide-react";
@@ -448,8 +449,8 @@ export default async function ApiReferencePage() {
               Send a <Link href="/settings/tokens" className="text-foreground underline underline-offset-2">personal access token</Link> as a bearer token. Public repositories can be read without one.
             </p>
             <div className="mt-3 flex flex-col gap-2">
-              <CommandLine command='curl -H "Authorization: Bearer crt_pat_…" http://localhost:4000/v1/user' />
-              <CommandLine command="curl http://localhost:4000/v1/repos/owner/repo/compare/main...feature-branch" />
+              <CommandLine command={`curl -H "Authorization: Bearer crt_pat_…" ${PUBLIC_API}/v1/user`} />
+              <CommandLine command={`curl ${PUBLIC_API}/v1/repos/owner/repo/compare/main...feature-branch`} />
             </div>
           </section>
 
@@ -517,7 +518,7 @@ export default async function ApiReferencePage() {
     "craton": {
       "command": "node",
       "args": ["--disable-warning=ExperimentalWarning", "<path>/backend/src/mcp/server.ts"],
-      "env": { "CRATON_SERVER": "http://localhost:4000", "CRATON_TOKEN": "crt_pat_…" }
+      "env": { "CRATON_SERVER": "https://craton-api.nerolith.in", "CRATON_TOKEN": "crt_pat_…" }
     }
   }
 }`}</pre>

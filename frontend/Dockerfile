@@ -14,6 +14,12 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# The addresses this site is reached at. Pages made at build time carry them, so they are needed here as well as when it runs.
+ARG CRATON_PUBLIC_API_URL
+ARG CRATON_SITE_URL
+ARG CRATON_CONTACT_URL
+ARG CRATON_CONTACT_EMAIL
+ENV CRATON_PUBLIC_API_URL=$CRATON_PUBLIC_API_URL CRATON_SITE_URL=$CRATON_SITE_URL CRATON_CONTACT_URL=$CRATON_CONTACT_URL CRATON_CONTACT_EMAIL=$CRATON_CONTACT_EMAIL
 RUN npm run build
 
 FROM node:24-slim

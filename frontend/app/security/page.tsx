@@ -4,7 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/craton-ui";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { SECURITY_EMAIL } from "@/lib/site";
+import { CONTACT_URL, SECURITY_EMAIL } from "@/lib/site";
 
 export const metadata: Metadata = {
   alternates: { types: { "text/markdown": "/security.md" } },
@@ -104,6 +104,11 @@ export default function SecurityPage() {
               <Button render={<a href={`mailto:${SECURITY_EMAIL}`} />} size="sm" className="gap-2">
                 <Mail className="size-3.5" aria-hidden /> Email a report
               </Button>
+            </div>
+          ) : CONTACT_URL ? (
+            <div className="mt-4 flex flex-col items-start justify-between gap-4 border border-border bg-muted/30 p-4 sm:flex-row sm:items-center">
+              <p className="text-sm text-muted-foreground">Use the contact form on our website. Say it’s a security report; only the team reads it.</p>
+              <Button render={<a href={CONTACT_URL} />} size="sm">Open the form</Button>
             </div>
           ) : (
             <p className="mt-4 border border-border bg-muted/30 p-4 text-sm text-muted-foreground">

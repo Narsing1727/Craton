@@ -1,3 +1,4 @@
+import { PUBLIC_API } from "@/lib/public-api";
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth";
 import { NewRepoView } from "./new-repo-view";
@@ -24,7 +25,7 @@ export default async function NewRepoPage({ searchParams }: { searchParams: Prom
       live={live}
       defaultVisibility={user?.defaultVisibility ?? "public"}
       starters={starters ?? []}
-      server={process.env.CRATON_API_URL ?? "http://localhost:4000"}
+      server={PUBLIC_API}
     />
   );
 }

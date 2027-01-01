@@ -35,6 +35,7 @@ const nextConfig = {
   // A second build can go beside the running one (CRATON_DIST_DIR=.next-prod) without disturbing it.
   distDir: process.env.CRATON_DIST_DIR || ".next",
   output: "standalone",
+  env: { NEXT_PUBLIC_CRATON_PUBLIC_API_URL: process.env.CRATON_PUBLIC_API_URL || process.env.CRATON_API_URL || "http://localhost:4000" },
   reactStrictMode: false,
   poweredByHeader: false,
   images: {

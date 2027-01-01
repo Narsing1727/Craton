@@ -1,3 +1,4 @@
+import { PUBLIC_API } from "@/lib/public-api";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -84,7 +85,7 @@ export default function DocsPage() {
 
           <DocSection title="Install the CLI">
             <P>The CLI handles uploads, resumes and verification. Until hosted installers ship, install it from the repository (Node.js 23.6+).</P>
-            <CommandLine command="cd backend && npm install && npm link" />
+            <CommandLine command="git clone https://github.com/Narsing1727/Craton && cd Craton/backend && npm install && npm link" />
             <CommandLine command="craton help" />
             <Link href="/cli" className="text-sm text-accent hover:underline">All install options and the command reference →</Link>
           </DocSection>
@@ -92,7 +93,7 @@ export default function DocsPage() {
           <DocSection title="Your first repository">
             <P>Create the repository on Craton, then run these from your project folder. Checks run on every push.</P>
             <div className="flex flex-col gap-2">
-              <CommandLine command="craton init . --remote http://localhost:4000/you/river-model" />
+              <CommandLine command={`craton init . --remote ${PUBLIC_API}/you/river-model`} />
               <CommandLine command="craton add terrain/ vectors/ model/" />
               <CommandLine command={'craton commit -m "Initial import"'} />
               <CommandLine command="craton push" />
@@ -127,7 +128,7 @@ export default function DocsPage() {
           <DocSection title="Version a HEC-RAS project">
             <P>Close HEC-RAS first (or let it finish writing its snapshot): Craton waits for a file to stop changing before reading it and skips lock files.</P>
             <div className="flex flex-col gap-2">
-              <CommandLine command="craton init . --remote http://localhost:4000/you/river-model" />
+              <CommandLine command={`craton init . --remote ${PUBLIC_API}/you/river-model`} />
               <CommandLine command="craton add . && craton commit -m &quot;Calibrated 2019 event&quot;" />
               <CommandLine command="craton push" />
             </div>
@@ -207,7 +208,7 @@ export default function DocsPage() {
 
           <DocSection title="Large file workflow">
             <P>Clone once, then pull and push only what changed: chunks you already have never move again. Dropped connections are retried.</P>
-            <CommandLine command={`craton clone ${FEATURED_REPO}`} />
+            <CommandLine command={`craton clone ${FEATURED_REPO ?? "owner/repo"}`} />
             <CommandLine command="craton pull" />
             <P>Craton never reads a file another program is still writing: close HEC-RAS or wait for its snapshot before committing.</P>
           </DocSection>

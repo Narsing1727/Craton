@@ -77,8 +77,8 @@ export default function FeaturesPage() {
     <AppShell>
       <PageHero title="Everything Craton does with your data" lead="Craton keeps the full history of the large files a flood study depends on, shows what changed on a map, and checks the data before anyone builds on it.">
         <Button render={<Link href="/signup" />}>Start free</Button>
-        <Button variant="outline" render={<Link href={`/${FEATURED_REPO}`} />}>
-          See a real repository
+        <Button variant="outline" render={<Link href={FEATURED_REPO ? `/${FEATURED_REPO}` : "/explore"} />}>
+          {FEATURED_REPO ? "See a real repository" : "Browse public data"}
         </Button>
       </PageHero>
 

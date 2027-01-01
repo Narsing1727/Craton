@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Craton MCP server over stdio (newline-delimited JSON-RPC 2.0, MCP revision 2024-11-05). Read only.
 //
-//   CRATON_SERVER   API origin, default http://localhost:4000
+//   CRATON_SERVER   API origin, default https://craton-api.nerolith.in
 //   CRATON_TOKEN    personal access token, needed for private repositories
 //
 // Add to an assistant's MCP configuration as: node --disable-warning=ExperimentalWarning <path>/src/mcp/server.ts
 
 import { blame, listFiles, listReleases, pullOwners, rasterStats, tableFit, textDiff, whatChanged, type Get, type GetText } from "./tools.ts";
 
-const server = (process.env.CRATON_SERVER ?? "http://localhost:4000").replace(/\/$/, "");
+const server = (process.env.CRATON_SERVER ?? "https://craton-api.nerolith.in").replace(/\/$/, "");
 const token = process.env.CRATON_TOKEN;
 
 async function fetchOk(p: string) {

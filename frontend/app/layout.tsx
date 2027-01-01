@@ -16,6 +16,8 @@ import "./globals.css";
 export const viewport: Viewport = { themeColor: "#0a0a0a", colorScheme: "dark" };
 
 export const metadata: Metadata = {
+  // Link previews need whole addresses for their images.
+  metadataBase: new URL(process.env.CRATON_SITE_URL || "http://localhost:3100"),
   title: {
     default: "Craton — Version control for hydro & GIS engineers",
     template: "%s · Craton",

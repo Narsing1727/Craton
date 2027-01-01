@@ -1,5 +1,6 @@
 "use client";
 
+import { PUBLIC_API } from "@/lib/public-api";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GitBranch, Lock, Trash2 } from "lucide-react";
@@ -122,7 +123,7 @@ export function RepoSettingsView({
                 e.preventDefault();
                 if (nameError || !nameChanged) return;
                 const next = repoName.trim();
-                if (await save({ name: next }, `Renamed to ${owner}/${next}`, live ? `Point clones at it with: craton remote add origin http://localhost:4000/${owner}/${next}` : "Old links and clones redirect automatically.")) {
+                if (await save({ name: next }, `Renamed to ${owner}/${next}`, live ? `Point clones at it with: craton remote add origin ${PUBLIC_API}/${owner}/${next}` : "Old links and clones redirect automatically.")) {
                   if (live) router.push(`/${owner}/${next}/settings`);
                 }
               }}

@@ -59,7 +59,7 @@ export default function CliPage() {
 
         <Section title="1. Install">
           <div className="flex flex-col gap-2">
-            <CommandLine command="cd backend && npm install && npm link" />
+            <CommandLine command="git clone https://github.com/Narsing1727/Craton && cd Craton/backend && npm install && npm link" />
             <p className="text-xs text-muted-foreground text-pretty">
               From the Craton source, with Node.js 23.6 or later. There are no packaged installers (npm, Homebrew, winget) yet; they come with the first public release.
             </p>
