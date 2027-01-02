@@ -12,7 +12,7 @@ const sections = [
   {
     id: "collect",
     title: "1. What we collect",
-    body: "Your account details (name, username, email), the files you push and their metadata (paths, sizes, CRS, commit messages), and minimal service logs such as request times and error codes. We don’t use advertising trackers.",
+    body: "Your account details (name, username, email), the files you push and their metadata (paths, sizes, CRS, commit messages), and minimal service logs such as request times and error codes. We count page visits from those logs, which are deleted after 14 days. The people who run Craton can see account details and how much each account stores, to support you and run the service. We don’t use advertising trackers.",
   },
   {
     id: "content",
@@ -57,7 +57,7 @@ export default function PrivacyPage() {
       <div className="grid grid-cols-1 w-full gap-10 px-4 sm:px-6 lg:px-8 xl:px-10 py-12 md:grid-cols-[1fr_260px]">
         <article className="min-w-0 max-w-3xl">
           <h1 className="text-3xl font-semibold tracking-tight text-balance">Privacy policy</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Last updated September 30, 2026</p>
+          <p className="mt-2 text-sm text-muted-foreground">Last updated January 2, 2027</p>
           <Separator className="my-6" />
           <div className="flex flex-col gap-8">
             {sections.map((s) => (
